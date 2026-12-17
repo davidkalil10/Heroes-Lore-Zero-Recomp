@@ -1,7 +1,11 @@
 # Build artifacts
 build/
+build_mac/
+build_ios*/
 build_switch/
 dist_windows/
+dist_macos/
+*.ipa
 AppDir/
 squashfs-root/
 romfs/

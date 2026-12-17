@@ -45,7 +45,14 @@
 #endif
 #endif
 
-#if defined(__SWITCH__) || defined(__linux__) || defined(__unix__)
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#define HL_IOS 1
+#endif
+#endif
+
+#if defined(__SWITCH__) || defined(__linux__) || defined(__unix__) || defined(__APPLE__)
 #include <sys/stat.h>
 #include <sys/types.h>
 #endif
@@ -976,6 +983,12 @@ bool Platform::init(int scale) {
         1280, 720,
         SDL_WINDOW_FULLSCREEN);
   }
+#elif defined(HL_IOS)
+  s_window = SDL_CreateWindow(
+      "Heroes Lore: Zero",
+      SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+      0, 0,
+      SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_ALLOW_HIGHDPI);
 #else
   loadSettings();
   if (s_savedWinW == 540 && s_savedWinH == 960) {
@@ -998,7 +1011,7 @@ bool Platform::init(int scale) {
     return false;
   }
 
-#if !defined(__SWITCH__) && !defined(__ANDROID__)
+#if !defined(__SWITCH__) && !defined(__ANDROID__) && !defined(HL_IOS)
   // Configura ícone da janela no desktop (Windows e Linux)
   auto iconBytes = Platform::readAsset("ui/app_icon.rgba");
   if (iconBytes.size() >= 8) {
@@ -1093,13 +1106,13 @@ bool Platform::init(int scale) {
 
   // Carrega preferências do usuário (Bezel, FPS, Aspect, Fullscreen)
   loadSettings();
-#ifndef __SWITCH__
+#if !defined(__SWITCH__) && !defined(HL_IOS)
   if (s_isFullscreen) {
     SDL_SetWindowFullscreen(s_window, SDL_WINDOW_FULLSCREEN_DESKTOP);
   }
 #endif
   s_frameStartCounter = SDL_GetPerformanceCounter();
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(HL_IOS)
   Platform::showOsdMessage("Heroes Lore: Zero\nPort Nativo Mobile [PT-BR]");
 #elif defined(__SWITCH__)
   Platform::showOsdMessage("Heroes Lore: Zero\n[R3: FPS | Sel+Start: 16:9 | Sel+R3: Moldura]");
@@ -1196,7 +1209,7 @@ struct ActiveFinger {
 
 static std::vector<ActiveFinger> s_activeFingers;
 static int s_touchHeldDirection = 0;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(HL_IOS)
 static bool s_touchOverlayEnabled = true;
 #else
 static bool s_touchOverlayEnabled = false;
@@ -2298,7 +2311,7 @@ bool Platform::pollEvents(VM& vm) {
       }
     }
 
-#if !defined(__ANDROID__) && !defined(__SWITCH__)
+#if !defined(__ANDROID__) && !defined(__SWITCH__) && !defined(HL_IOS)
     // Cliques e Roda do Mouse no PC Desktop (ignora toques sintetizados de touchscreen)
     else if (ev.type == SDL_MOUSEBUTTONDOWN) {
       if (ev.button.which != SDL_TOUCH_MOUSEID && g_display && g_display->current) {
@@ -2685,7 +2698,7 @@ void Platform::present() {
   SDL_Rect dstGame = { (winW - dstW) / 2, (winH - dstH) / 2, dstW, dstH };
 
   GamepadLayout layout = calculateLayout(winW, winH);
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(HL_IOS)
   if (layout.isPortrait) {
     dstGame = layout.gameRect;
   }
@@ -2720,7 +2733,7 @@ void Platform::present() {
   // Renderiza o buffer do jogo J2ME 240x320
   SDL_RenderCopy(s_renderer, s_screenTexture, nullptr, &dstGame);
 
-#if defined(__ANDROID__) || defined(__SWITCH__)
+#if defined(__ANDROID__) || defined(__SWITCH__) || defined(HL_IOS)
   {
     drawGamepad(layout);
   }
@@ -2964,6 +2977,27 @@ std::vector<uint8_t> Platform::readAsset(const std::string& path) {
       "../assets/"
     };
     bool stripped = true;
+#ifdef __APPLE__
+    {
+      static std::string s_appleStrip;
+      if (s_appleStrip.empty()) {
+        char* bp = SDL_GetBasePath();
+        if (bp) {
+          s_appleStrip = bp;
+          SDL_free(bp);
+          while (!s_appleStrip.empty() && s_appleStrip[0] == '/') s_appleStrip = s_appleStrip.substr(1);
+        }
+      }
+      if (!s_appleStrip.empty()) {
+        std::string pfxAssets = s_appleStrip + "assets/";
+        if (rel.rfind(pfxAssets, 0) == 0) {
+          rel = rel.substr(pfxAssets.size());
+        } else if (rel.rfind(s_appleStrip, 0) == 0) {
+          rel = rel.substr(s_appleStrip.size());
+        }
+      }
+    }
+#endif
     while (stripped) {
       stripped = false;
       for (const char* pfx : stripPrefixes) {
@@ -2995,6 +3029,26 @@ std::vector<uint8_t> Platform::readAsset(const std::string& path) {
         std::string cand3 = "lang/" + s_currentLanguage + "/" + rel;
         rwLang = SDL_RWFromFile(cand3.c_str(), "rb");
       }
+#ifdef __APPLE__
+      if (!rwLang) {
+        static std::string s_appleBaseLang;
+        if (s_appleBaseLang.empty()) {
+          char* bp = SDL_GetBasePath();
+          if (bp) {
+            s_appleBaseLang = bp;
+            SDL_free(bp);
+          }
+        }
+        if (!s_appleBaseLang.empty()) {
+          std::string candAp = s_appleBaseLang + "assets/lang/" + s_currentLanguage + "/" + rel;
+          rwLang = SDL_RWFromFile(candAp.c_str(), "rb");
+          if (!rwLang) {
+            candAp = s_appleBaseLang + "lang/" + s_currentLanguage + "/" + rel;
+            rwLang = SDL_RWFromFile(candAp.c_str(), "rb");
+          }
+        }
+      }
+#endif
 #ifdef __SWITCH__
       if (!rwLang) {
         std::string candSw = "romfs:/assets/lang/" + s_currentLanguage + "/" + rel;
@@ -3052,6 +3106,28 @@ std::vector<uint8_t> Platform::readAsset(const std::string& path) {
     rw = SDL_RWFromFile(alt.c_str(), "rb");
   }
 
+#ifdef __APPLE__
+  // No macOS (.app/Contents/Resources/) e iOS (.app/), busca via SDL_GetBasePath()
+  if (!rw) {
+    static std::string s_appleBasePath;
+    if (s_appleBasePath.empty()) {
+      char* bp = SDL_GetBasePath();
+      if (bp) {
+        s_appleBasePath = bp;
+        SDL_free(bp);
+      }
+    }
+    if (!s_appleBasePath.empty()) {
+      std::string alt = s_appleBasePath + "assets/" + clean;
+      rw = SDL_RWFromFile(alt.c_str(), "rb");
+      if (!rw) {
+        alt = s_appleBasePath + clean;
+        rw = SDL_RWFromFile(alt.c_str(), "rb");
+      }
+    }
+  }
+#endif
+
 #ifdef __SWITCH__
   // 5. No Nintendo Switch, tenta via romfs:/
   if (!rw) {
@@ -3108,6 +3184,16 @@ std::string Platform::getStorageDir() {
 #elif defined(__ANDROID__)
   const char* path = SDL_AndroidGetInternalStoragePath();
   if (path && path[0] != '\0') return std::string(path);
+  return ".";
+#elif defined(__APPLE__)
+  char* pref = SDL_GetPrefPath("DavidKalilBraga", "HeroesLoreZero");
+  if (pref && pref[0] != '\0') {
+    std::string dir(pref);
+    SDL_free(pref);
+    while (!dir.empty() && (dir.back() == '/' || dir.back() == '\\')) dir.pop_back();
+    return dir;
+  }
+  if (pref) SDL_free(pref);
   return ".";
 #elif defined(__linux__)
   const char* xdg = getenv("XDG_DATA_HOME");

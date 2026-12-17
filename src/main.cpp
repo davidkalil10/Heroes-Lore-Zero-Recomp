@@ -19,6 +19,13 @@
 #include <string>
 #ifndef _WIN32
 #include <unistd.h>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#if !TARGET_OS_IPHONE
+#include <mach-o/dyld.h>
+#include <limits.h>
+#endif
+#endif
 #endif
 
 namespace hl {
@@ -65,6 +72,20 @@ int main(int argc, char** argv) {
   if (argc > 0 && argv && argv[0]) {
     Platform::setExecutablePath(argv[0]);
   }
+#if defined(__APPLE__) && !TARGET_OS_IPHONE
+  {
+    char exeBuf[PATH_MAX];
+    uint32_t exeSz = sizeof(exeBuf);
+    if (_NSGetExecutablePath(exeBuf, &exeSz) == 0) {
+      char resolved[PATH_MAX];
+      if (realpath(exeBuf, resolved)) {
+        Platform::setExecutablePath(resolved);
+      } else {
+        Platform::setExecutablePath(exeBuf);
+      }
+    }
+  }
+#endif
 
 #ifdef __SWITCH__
   s_bootLog = fopen("sdmc:/heroes_lore_boot.log", "a");
@@ -113,9 +134,27 @@ int main(int argc, char** argv) {
       "usr/share/heroes_lore/assets",
       "/usr/share/heroes_lore/assets"
     };
-    for (const char* c : candidates) {
-      auto testBuf = Platform::readAsset(std::string(c) + "/META-INF/MANIFEST.MF");
-      if (!testBuf.empty()) { dataDir = c; break; }
+    bool foundDataDir = false;
+#ifdef __APPLE__
+    {
+      char* basePath = SDL_GetBasePath();
+      if (basePath) {
+        std::string bp(basePath);
+        SDL_free(basePath);
+        std::string bundleAssets = bp + "assets";
+        auto testBuf = Platform::readAsset(bundleAssets + "/META-INF/MANIFEST.MF");
+        if (!testBuf.empty()) {
+          dataDir = bundleAssets;
+          foundDataDir = true;
+        }
+      }
+    }
+#endif
+    if (!foundDataDir) {
+      for (const char* c : candidates) {
+        auto testBuf = Platform::readAsset(std::string(c) + "/META-INF/MANIFEST.MF");
+        if (!testBuf.empty()) { dataDir = c; break; }
+      }
     }
 #endif
   }
@@ -300,7 +339,7 @@ int main(int argc, char** argv) {
     Platform::present();
 
     frameCount++;
-#if defined(HL_DEV_SCREENSHOTS) && !defined(__SWITCH__)
+#if defined(HL_DEV_SCREENSHOTS) && !defined(__SWITCH__) && !defined(__APPLE__)
     if (frameCount == 1 || (frameCount % 30 == 0 && frameCount <= 1200)) {
       char fname[64];
       snprintf(fname, sizeof(fname), "screenshot_frame_%d.bmp", frameCount);

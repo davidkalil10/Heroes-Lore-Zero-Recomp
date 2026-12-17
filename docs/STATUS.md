@@ -1,6 +1,6 @@
 # STATUS — Heroes Lore: Zero
 
-_Última atualização: 2026-11-01 (Versão v1.0.18 lançada oficialmente)_
+_Última atualização: 2026-12-17 (Versão v1.0.19 lançada oficialmente)_
 
 ## Ambiente
 - Java 17/21, Python 3.13, Git: OK.
